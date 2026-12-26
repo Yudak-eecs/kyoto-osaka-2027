@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kyoto-osaka-2027-v1';
+const CACHE_NAME = 'kyoto-osaka-2027-v2';
 const CORE_URLS = [
   './',
   './index.html',
