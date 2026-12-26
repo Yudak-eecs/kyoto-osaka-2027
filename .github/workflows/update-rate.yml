@@ -1,0 +1,72 @@
+name: Update JPY to TWD Exchange Rate
+
+on:
+  schedule:
+    # 每小時自動從 Yahoo Finance 抓取最新日圓匯率（UTC 整點）
+    - cron: '0 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-rate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Fetch latest JPY/TWD rate from Yahoo Finance
+        run: |
+          python3 - << 'EOF'
+          import urllib.request, json, datetime, pathlib
+
+          rate = None
+          source = "Yahoo Finance"
+          try:
+              req = urllib.request.Request(
+                  "https://query1.finance.yahoo.com/v8/finance/chart/JPYTWD=X?interval=1m&range=1d",
+                  headers={"User-Agent": "Mozilla/5.0"}
+              )
+              with urllib.request.urlopen(req, timeout=10) as r:
+                  data = json.loads(r.read().decode("utf-8"))
+                  price = data["chart"]["result"][0]["meta"].get("regularMarketPrice")
+                  if price and float(price) > 0:
+                      rate = round(float(price), 5)
+          except Exception as e:
+              print("Yahoo Finance fetch failed, falling back to open.er-api:", e)
+
+          if rate is None:
+              source = "ExchangeRate API"
+              req = urllib.request.Request(
+                  "https://open.er-api.com/v6/latest/JPY",
+                  headers={"User-Agent": "Mozilla/5.0"}
+              )
+              with urllib.request.urlopen(req, timeout=10) as r:
+                  data = json.loads(r.read().decode("utf-8"))
+                  rate = round(float(data["rates"]["TWD"]), 5)
+
+          payload = {
+              "rate": rate,
+              "source": source,
+              "symbol": "JPYTWD=X",
+              "updatedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+          }
+          pathlib.Path("rate.json").write_text(
+              json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+              encoding="utf-8"
+          )
+          print("Updated rate.json:", payload)
+          EOF
+
+      - name: Commit and push updated rate.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add rate.json
+          if git diff --staged --quiet; then
+            echo "No changes to commit."
+          else
+            git commit -m "chore: update JPY/TWD exchange rate"
+            git push
+          fi
